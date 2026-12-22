@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+    html, body { margin: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
+    canvas { display: block; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+<canvas id="atlas"></canvas>
+<script>
+(function () {
+    var grid = 16;
+    var glowOffset = 128;
+    var pulsePeriod = 2400;
+    var rainbowPeriod = 12000;
+    var hex = /^#[0-9a-f]{6}$/i;
+    var canvas = document.getElementById('atlas');
+    var context = canvas.getContext('2d', { alpha: false });
+    var resource = 'eugene-frames';
+    var size = 0;
+    var step = 0;
+    var animated = [];
+    var clockBase = 0;
+    var clockStart = 0;
+    var frameRequest = 0;
+
+    function fit() {
+        size = Math.max(grid, Math.min(window.innerWidth, window.innerHeight) || 512);
+        canvas.width = size;
+        canvas.height = size;
+        step = size / grid;
+    }
+
+    function fillCell(index, color) {
+        var column = index % grid;
+        var row = Math.floor(index / grid);
+        context.fillStyle = color;
+        context.fillRect(Math.round(column * step), Math.round(row * step), Math.ceil(step), Math.ceil(step));
+    }
+
+    function toHex(red, green, blue) {
+        return '#' + [red, green, blue].map(function (value) {
+            var part = Math.max(0, Math.min(255, Math.round(value))).toString(16);
+            return part.length === 1 ? '0' + part : part;
+        }).join('');
+    }
+
+    function hueColor(hue) {
+        var sector = Math.floor(hue * 6);
+        var rising = hue * 6 - sector;
+        var falling = 1 - rising;
+        switch (sector % 6) {
+            case 0: return toHex(255, rising * 255, 0);
+            case 1: return toHex(falling * 255, 255, 0);
+            case 2: return toHex(0, 255, rising * 255);
+            case 3: return toHex(0, falling * 255, 255);
+            case 4: return toHex(rising * 255, 0, 255);
+            default: return toHex(255, 0, falling * 255);
+        }
+    }
+
+    function scaled(color, level) {
+        return toHex(parseInt(color.substr(1, 2), 16) * level, parseInt(color.substr(3, 2), 16) * level, parseInt(color.substr(5, 2), 16) * level);
+    }
+
+    function networkTime() {
+        return clockBase + (performance.now() - clockStart);
+    }
+
+    function paintAnimated() {
+        var time = networkTime();
+        for (var index = 0; index < animated.length; index++) {
+            var cell = animated[index];
+            if (cell.g === 'rainbow') {
+                var color = hueColor((time % rainbowPeriod) / rainbowPeriod);
+                fillCell(cell.i, color);
+                fillCell(glowOffset + cell.i, color);
+            } else {
+                var level = 0.22 + 0.78 * (0.5 + 0.5 * Math.sin((time % pulsePeriod) / pulsePeriod * 2 * Math.PI));
+                fillCell(glowOffset + cell.i, scaled(cell.c, level));
+            }
+        }
+        frameRequest = animated.length ? requestAnimationFrame(paintAnimated) : 0;
+    }
+
+    function paintAll(message) {
+        if (canvas.width !== (Math.min(window.innerWidth, window.innerHeight) || size)) fit();
+
+        context.fillStyle = hex.test(message.default || '') ? message.default : '#ecece8';
+        context.fillRect(0, 0, size, size / 2);
+        context.fillStyle = '#000';
+        context.fillRect(0, size / 2, size, size / 2);
+
+        animated = [];
+        var cells = message.cells || [];
+        for (var index = 0; index < cells.length; index++) {
+            var cell = cells[index];
+            if (typeof cell.i !== 'number' || cell.i < 0 || cell.i >= glowOffset || !hex.test(cell.c || '')) continue;
+            fillCell(cell.i, cell.c);
+            if (cell.g === 'on') {
+                fillCell(glowOffset + cell.i, cell.c);
+            } else if (cell.g === 'pulse' || cell.g === 'rainbow') {
+                animated.push(cell);
+            }
+        }
+    }
+
+    fit();
+    context.fillStyle = '#000';
+    context.fillRect(0, 0, size, size);
+
+    window.addEventListener('message', function (event) {
+        var message = event.data;
+        if (!message || message.action !== 'set') return;
+
+        if (message.resource) resource = message.resource;
+        if (typeof message.time === 'number') {
+            clockBase = message.time;
+            clockStart = performance.now();
+        }
+
+        paintAll(message);
+        if (animated.length && !frameRequest) {
+            frameRequest = requestAnimationFrame(paintAnimated);
+        }
+
+        requestAnimationFrame(function () {
+            requestAnimationFrame(function () {
+                fetch('https://' + resource + '/duiAtlasPainted', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: '{}'
+                }).catch(function () {});
+            });
+        });
+    });
+})();
+</script>
+</body>
+</html>

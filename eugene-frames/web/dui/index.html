@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+    html, body { margin: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
+    #wrap { position: fixed; inset: 0; overflow: hidden; }
+    #photo { position: absolute; top: 50%; left: 50%; width: 100%; height: 100%; object-fit: contain; transform: translate(-50%, -50%); display: none; }
+    #tone, #vignette { position: absolute; inset: 0; pointer-events: none; display: none; }
+    #tone { mix-blend-mode: soft-light; }
+    #vignette { background: radial-gradient(ellipse at center, rgba(0,0,0,0) 52%, rgba(0,0,0,0.55) 100%); }
+    #layers { position: absolute; inset: 0; overflow: hidden; display: none; }
+    #layers > * { position: absolute; margin: 0; padding: 0; }
+    #layers > div { white-space: pre; line-height: 1.1; }
+    #layers > img { height: auto; display: block; }
+    .f-plain { font-family: "Segoe UI", Arial, Helvetica, sans-serif; font-weight: 600; }
+    .f-serif { font-family: Georgia, "Times New Roman", serif; }
+    .f-script { font-family: "Segoe Script", "Brush Script MT", "Lucida Handwriting", cursive; }
+    .f-marker { font-family: Impact, "Arial Black", "Segoe UI Black", sans-serif; }
+    .f-type { font-family: "Courier New", Consolas, monospace; font-weight: 700; }
+    .f-hand { font-family: "Segoe Print", "Comic Sans MS", cursive; }
+</style>
+</head>
+<body>
+<div id="wrap">
+    <img id="photo" alt="">
+    <div id="tone"></div>
+    <div id="vignette"></div>
+    <div id="layers"></div>
+</div>
+<script>
+(function () {
+    var photo = document.getElementById('photo');
+    var tone = document.getElementById('tone');
+    var vignette = document.getElementById('vignette');
+    var layersEl = document.getElementById('layers');
+    var defaultTransform = { ox: 0, oy: 0, scale: 1, rot: 0, fit: 'cover' };
+    var filters = {
+        bw: ['grayscale(1) contrast(1.06)', null, false],
+        sepia: ['sepia(0.85) saturate(1.1) contrast(0.98)', null, false],
+        vintage: ['sepia(0.38) saturate(0.8) contrast(0.92) brightness(1.06)', 'rgba(255, 196, 120, 0.22)', true],
+        warm: ['saturate(1.18) brightness(1.03)', 'rgba(255, 150, 60, 0.30)', false],
+        cool: ['saturate(1.08) brightness(1.02)', 'rgba(60, 140, 255, 0.30)', false],
+        noir: ['grayscale(1) contrast(1.38) brightness(0.92)', null, true],
+        fade: ['contrast(0.82) brightness(1.1) saturate(0.74)', 'rgba(255, 255, 255, 0.10)', false],
+        vivid: ['saturate(1.5) contrast(1.12)', null, false]
+    };
+    var fonts = { plain: 1, serif: 1, script: 1, marker: 1, type: 1, hand: 1 };
+    var hex = /^#[0-9a-f]{6}$/i;
+    var frameId = null;
+    var resource = 'eugene-frames';
+    var transform = defaultTransform;
+    var imageAspect = 0;
+    var shown = false;
+
+    function number(value, fallback) {
+        return typeof value === 'number' && isFinite(value) ? value : fallback;
+    }
+
+    function coverFactor() {
+        if (!imageAspect) return 1;
+        var boxAspect = window.innerWidth / window.innerHeight;
+        return Math.max(imageAspect / boxAspect, boxAspect / imageAspect);
+    }
+
+    function post(name, body) {
+        fetch('https://' + resource + '/' + name, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+        }).catch(function () {});
+    }
+
+    function applyFilter() {
+        var look = transform.filter && filters[transform.filter];
+        photo.style.filter = look ? look[0] : '';
+        tone.style.display = shown && look && look[1] ? 'block' : 'none';
+        if (look && look[1]) tone.style.background = look[1];
+        vignette.style.display = shown && look && look[2] ? 'block' : 'none';
+    }
+
+    function rebuildLayers(list) {
+        var same = layersEl.children.length === list.length;
+        for (var index = 0; same && index < list.length; index++) {
+            var wanted = list[index] && list[index].k === 'img' ? 'IMG' : 'DIV';
+            if (layersEl.children[index].tagName !== wanted) same = false;
+        }
+        if (same) return;
+
+        while (layersEl.firstChild) layersEl.removeChild(layersEl.firstChild);
+        for (var position = 0; position < list.length; position++) {
+            var element;
+            if (list[position] && list[position].k === 'img') {
+                element = document.createElement('img');
+                element.alt = '';
+                element.onerror = function () { this.style.visibility = 'hidden'; };
+                element.onload = function () { this.style.visibility = 'visible'; };
+            } else {
+                element = document.createElement('div');
+            }
+            layersEl.appendChild(element);
+        }
+    }
+
+    function styleImageLayer(node, layer, rotation) {
+        if (node.getAttribute('src') !== layer.url) {
+            node.style.visibility = 'hidden';
+            node.src = layer.url || '';
+        }
+        node.style.width = number(layer.w, 0.3) * 100 + 'vw';
+        node.style.opacity = number(layer.opacity, 1);
+        node.style.transform = 'translate(-50%, -50%)' + rotation;
+    }
+
+    function styleTextLayer(node, layer, rotation) {
+        var text = typeof layer.text === 'string' ? layer.text : '';
+        var align = layer.align === 'left' || layer.align === 'right' ? layer.align : 'center';
+        var anchor = align === 'left' ? '0' : align === 'right' ? '-100%' : '-50%';
+
+        if (node.textContent !== text) node.textContent = text;
+        node.className = 'f-' + (fonts[layer.font] ? layer.font : 'plain');
+        node.style.fontSize = number(layer.size, 6) + 'vh';
+        node.style.color = hex.test(layer.color || '') ? layer.color : '#ffffff';
+        node.style.textAlign = align;
+        node.style.textShadow = layer.shadow === false ? 'none' : '0 0 0.14em rgba(0,0,0,0.78), 0 0.05em 0.1em rgba(0,0,0,0.62)';
+        node.style.transform = 'translate(' + anchor + ', -50%)' + rotation;
+        node.style.transformOrigin = align === 'left' ? 'left center' : align === 'right' ? 'right center' : 'center';
+    }
+
+    function applyLayers() {
+        var list = transform.layers && transform.layers.length ? transform.layers : [];
+        layersEl.style.display = shown && list.length ? 'block' : 'none';
+        rebuildLayers(list);
+
+        for (var index = 0; index < list.length; index++) {
+            var layer = list[index] || {};
+            var node = layersEl.children[index];
+            var rotation = ' rotate(' + number(layer.rot, 0) + 'deg)';
+            node.style.left = 50 + number(layer.x, 0) * 50 + '%';
+            node.style.top = 50 + number(layer.y, 0) * 50 + '%';
+
+            if (layer.k === 'img') {
+                styleImageLayer(node, layer, rotation);
+            } else {
+                styleTextLayer(node, layer, rotation);
+            }
+        }
+    }
+
+    function apply() {
+        var scale = number(transform.scale, 1) * (transform.fit === 'contain' ? 1 : coverFactor());
+        photo.style.transform = 'translate(-50%, -50%) translate(' + number(transform.ox, 0) * 50 + '%, ' + number(transform.oy, 0) * 50 + '%) rotate(' + number(transform.rot, 0) + 'deg) scale(' + scale + ')';
+        applyFilter();
+        applyLayers();
+    }
+
+    function hideAll() {
+        shown = false;
+        photo.style.display = 'none';
+        tone.style.display = 'none';
+        vignette.style.display = 'none';
+        layersEl.style.display = 'none';
+    }
+
+    function showPhoto() {
+        shown = true;
+        photo.style.display = 'block';
+        apply();
+        if (frameId) post('duiImageLoaded', { frameId: frameId });
+    }
+
+    function bind(message) {
+        frameId = message.frameId || null;
+        if (message.resource) resource = message.resource;
+        transform = message.t || defaultTransform;
+        apply();
+
+        if (!message.url) {
+            photo.removeAttribute('src');
+            hideAll();
+            return;
+        }
+
+        if (photo.getAttribute('src') === message.url) {
+            showPhoto();
+            return;
+        }
+
+        hideAll();
+        photo.src = message.url;
+        if (photo.complete && photo.naturalWidth > 0) {
+            imageAspect = photo.naturalWidth / photo.naturalHeight;
+            showPhoto();
+        }
+    }
+
+    function clear() {
+        frameId = null;
+        imageAspect = 0;
+        transform = defaultTransform;
+        photo.removeAttribute('src');
+        hideAll();
+        while (layersEl.firstChild) layersEl.removeChild(layersEl.firstChild);
+    }
+
+    photo.onload = function () {
+        imageAspect = photo.naturalHeight > 0 ? photo.naturalWidth / photo.naturalHeight : 0;
+        showPhoto();
+    };
+
+    photo.onerror = function () {
+        if (!frameId) return;
+        hideAll();
+        post('duiImageError', { frameId: frameId });
+    };
+
+    window.addEventListener('message', function (event) {
+        var message = event.data;
+        if (!message || !message.action) return;
+
+        if (message.action === 'set') {
+            bind(message);
+        } else if (message.action === 'transform') {
+            if (message.t) transform = message.t;
+            apply();
+        } else if (message.action === 'clear') {
+            clear();
+        }
+    });
+})();
+</script>
+</body>
+</html>
