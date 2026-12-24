@@ -7,6 +7,7 @@ local loading = {}
 local retryAt = {}
 local warned = {}
 local modelRetryMs = 30000
+local spawnSeq = 0
 
 ---@param id integer
 ---@return integer?
@@ -94,14 +95,22 @@ function Streamer.Spawn(id)
         return
     end
 
-    loading[id] = true
+    spawnSeq = spawnSeq + 1
+    local token = spawnSeq
+    loading[id] = token
+
+    local function releaseLoading()
+        if loading[id] == token then
+            loading[id] = nil
+        end
+    end
 
     local function load()
         local loaded, hash = pcall(lib.requestModel, model, 10000)
         local current = World.Get(id)
 
         if not loaded or not HasModelLoaded(hash) then
-            loading[id] = nil
+            releaseLoading()
             retryAt[model] = GetGameTimer() + modelRetryMs
             if not warned[model] then
                 warned[model] = true
@@ -110,8 +119,8 @@ function Streamer.Spawn(id)
             return
         end
 
-        if not loading[id] or current ~= record or current.model ~= model then
-            loading[id] = nil
+        if loading[id] ~= token or current ~= record or current.model ~= model then
+            releaseLoading()
             SetModelAsNoLongerNeeded(hash)
             return
         end

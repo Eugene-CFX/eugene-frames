@@ -9,8 +9,9 @@ function Carry.IsCarrying(playerId)
     return carrying[playerId] ~= nil
 end
 
+---@param bucket integer
 ---@return table[]?
-function Carry.Snapshot()
+function Carry.Snapshot(bucket)
     if not next(carrying) then
         return nil
     end
@@ -18,16 +19,34 @@ function Carry.Snapshot()
     local snapshot = {}
     for playerId, frameId in pairs(carrying) do
         local record = Registry.Get(frameId)
-        if record then
+        if record and GetPlayerRoutingBucket(playerId) == bucket then
             snapshot[#snapshot + 1] = { by = playerId, frame = Registry.Lean(record) }
         end
     end
-    return snapshot
+    return #snapshot > 0 and snapshot or nil
 end
 
 ---@param record FrameRecord
 function Carry.Refresh(record)
-    TriggerClientEvent('eugene_frames:client:carryStarted', -1, { by = record.carrier, frame = Registry.Lean(record) })
+    local bucket = GetPlayerRoutingBucket(record.carrier)
+    local payload = { by = record.carrier, frame = Registry.Lean(record) }
+    local players = GetPlayers()
+
+    for index = 1, #players do
+        local playerId = tonumber(players[index])
+        if playerId and GetPlayerRoutingBucket(playerId) == bucket then
+            TriggerClientEvent('eugene_frames:client:carryStarted', playerId, payload)
+        end
+    end
+end
+
+---@param playerId integer
+function Carry.Rebroadcast(playerId)
+    local frameId = carrying[playerId]
+    local record = frameId and Registry.Get(frameId)
+    if record then
+        Carry.Refresh(record)
+    end
 end
 
 ---@param playerId integer

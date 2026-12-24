@@ -376,7 +376,7 @@ function Registry.BuildSync(playerId, coords)
         bucket = view.bucket,
         frames = found,
         mine = mine,
-        carries = Carry.Snapshot(),
+        carries = Carry.Snapshot(view.bucket),
         admin = IsFrameAdmin(playerId),
         itemless = not Inventory.RequiresItem(),
         shopOpen = Shop.IsOpen(),
@@ -438,7 +438,13 @@ local function refreshView(playerId, view)
         return
     end
 
-    if GetPlayerRoutingBucket(playerId) ~= view.bucket or (not view.identifier and Bridge.GetIdentifier(playerId)) then
+    if GetPlayerRoutingBucket(playerId) ~= view.bucket then
+        Carry.Rebroadcast(playerId)
+        Registry.Sync(playerId)
+        return
+    end
+
+    if Bridge.GetIdentifier(playerId) ~= view.identifier then
         Registry.Sync(playerId)
         return
     end
@@ -455,7 +461,7 @@ local function watchPlayers()
         Wait(1000)
 
         for playerId in pairs(pendingSync) do
-            if Bridge.GetPlayer(playerId) then
+            if Bridge.IsLoaded(playerId) then
                 pendingSync[playerId] = nil
                 Registry.Sync(playerId)
             end
@@ -650,7 +656,7 @@ end
 ---@param playerId integer
 ---@return table
 local function requestSync(playerId)
-    if Registry.ready and Bridge.GetPlayer(playerId) then
+    if Registry.ready and Bridge.IsLoaded(playerId) then
         pendingSync[playerId] = nil
         return Registry.BuildSync(playerId)
     end

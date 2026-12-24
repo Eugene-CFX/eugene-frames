@@ -29,17 +29,76 @@ function Bridge.GetPlayer(_)
     return nil
 end
 
----@param _ integer
----@return string?
-function Bridge.GetIdentifier(_)
-    return nil
-end
+---@class PlayerInfo
+---@field identifier string
+---@field name string
+
+local playerInfo = {}
 
 ---@param _ integer
----@return string
-function Bridge.GetCharName(_)
-    return 'Unknown'
+---@return string?, string?
+function Bridge.ReadPlayerInfo(_)
+    return nil, nil
 end
+
+---@param playerId integer
+---@param identifier? string
+---@param name? string
+function Bridge.RememberPlayer(playerId, identifier, name)
+    if not identifier or not GetPlayerName(playerId) then
+        return
+    end
+    playerInfo[playerId] = { identifier = identifier, name = name or 'Unknown' }
+end
+
+---@param playerId integer
+function Bridge.ForgetPlayer(playerId)
+    playerInfo[playerId] = nil
+end
+
+---@param playerId integer
+---@return PlayerInfo?
+local function lookupPlayer(playerId)
+    local info = playerInfo[playerId]
+    if info then
+        return info
+    end
+
+    local ran, identifier, name = pcall(Bridge.ReadPlayerInfo, playerId)
+    if not ran then
+        lib.print.error(('player lookup failed for %s: %s'):format(tostring(playerId), tostring(identifier)))
+        return nil
+    end
+
+    Bridge.RememberPlayer(playerId, identifier, name)
+    return playerInfo[playerId]
+end
+
+---@param playerId integer
+---@return string?
+function Bridge.GetIdentifier(playerId)
+    local info = lookupPlayer(playerId)
+    return info and info.identifier
+end
+
+---@param playerId integer
+---@return string
+function Bridge.GetCharName(playerId)
+    local info = lookupPlayer(playerId)
+    return info and info.name or 'Unknown'
+end
+
+---@param playerId integer
+---@return boolean
+function Bridge.IsLoaded(playerId)
+    return lookupPlayer(playerId) ~= nil
+end
+
+local function forgetDropped()
+    Bridge.ForgetPlayer(source)
+end
+
+AddEventHandler('playerDropped', forgetDropped)
 
 ---@param _ integer
 ---@return boolean

@@ -10,13 +10,7 @@ function Bridge.GetPlayer(playerId)
 end
 
 ---@param playerId integer
----@return string?
-function Bridge.GetIdentifier(playerId)
-    return GetPlayerIdentifierByType(playerId, 'license')
-end
-
----@param playerId integer
----@return string
-function Bridge.GetCharName(playerId)
-    return GetPlayerName(playerId) or 'Unknown'
+---@return string?, string?
+function Bridge.ReadPlayerInfo(playerId)
+    return GetPlayerIdentifierByType(playerId, 'license'), GetPlayerName(playerId)
 end

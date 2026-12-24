@@ -535,7 +535,7 @@ local function reportDeadLink(frameId)
     end
 
     local playerId = source
-    if math.type(frameId) ~= 'integer' or frameId < 1 or deadLinks[frameId] or not Bridge.GetPlayer(playerId) then
+    if math.type(frameId) ~= 'integer' or frameId < 1 or deadLinks[frameId] or not Bridge.IsLoaded(playerId) then
         return
     end
 

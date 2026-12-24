@@ -17,19 +17,44 @@ function Bridge.GetPlayer(playerId)
     return esx.GetPlayerFromId(playerId)
 end
 
----@param playerId integer
----@return string?
-function Bridge.GetIdentifier(playerId)
-    local player = esx.GetPlayerFromId(playerId)
-    return player and player.identifier or nil
+---@param player table
+---@return string?, string?
+local function infoFrom(player)
+    return player.identifier, player.getName()
 end
 
 ---@param playerId integer
----@return string
-function Bridge.GetCharName(playerId)
+---@return string?, string?
+function Bridge.ReadPlayerInfo(playerId)
     local player = esx.GetPlayerFromId(playerId)
-    return player and player.getName() or 'Unknown'
+    if not player then
+        return nil, nil
+    end
+    return infoFrom(player)
 end
+
+---@param playerId integer
+---@param player table
+local function rememberLoaded(playerId, player)
+    Bridge.ForgetPlayer(playerId)
+    if type(player) ~= 'table' then
+        return
+    end
+
+    local ran, identifier, name = pcall(infoFrom, player)
+    if ran then
+        Bridge.RememberPlayer(playerId, identifier, name)
+    end
+end
+
+---@param playerId integer
+local function forgetPlayer(playerId)
+    Bridge.ForgetPlayer(playerId)
+end
+
+AddEventHandler('esx:playerLoaded', rememberLoaded)
+AddEventHandler('esx:playerLogout', forgetPlayer)
+AddEventHandler('esx:playerDropped', forgetPlayer)
 
 ---@param playerId integer
 ---@return boolean

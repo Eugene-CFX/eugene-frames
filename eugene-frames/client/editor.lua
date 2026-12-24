@@ -110,10 +110,18 @@ local function createCamera(object, kindKey)
     return cam
 end
 
-local function close()
+---@param cam? integer
+local function destroyCamera(cam)
+    if cam and DoesCamExist(cam) then
+        DestroyCam(cam, false)
+    end
+end
+
+---@return table?
+local function endEditing()
     local current = editing
     if not current then
-        return
+        return nil
     end
 
     editing = nil
@@ -121,22 +129,63 @@ local function close()
     Tint.ClearPreview()
     SetNuiFocus(false, false)
     Nui.Send('editor:close')
-    RenderScriptCams(false, true, blendMs, true, true)
-
-    if current.cam then
-        DestroyCam(current.cam, false)
-    end
-
     Render.Force(nil)
     Session.End('editor')
+    return current
+end
+
+local function close()
+    local current = endEditing()
+    if not current then
+        return
+    end
+
+    RenderScriptCams(false, true, blendMs, true, true)
+
+    local cam = current.cam
+    local function destroyAfterBlend()
+        destroyCamera(cam)
+    end
+
+    SetTimeout(blendMs + 100, destroyAfterBlend)
+end
+
+local function closeNow()
+    local current = endEditing()
+    if not current then
+        return
+    end
+
+    RenderScriptCams(false, false, 0, true, true)
+    destroyCamera(current.cam)
+end
+
+---@param id integer
+---@return boolean
+local function isFrameEditable(id)
+    local record = World.Get(id)
+    return record ~= nil and not record.carrier
 end
 
 ---@param current table
 local function holdCamera(current)
+    local nextCheck = 0
+
     while editing == current do
         HideHudAndRadarThisFrame()
         DisableAllControlActions(0)
         SetUseHiDof()
+
+        local now = GetGameTimer()
+        if now >= nextCheck then
+            nextCheck = now + 250
+            if not isFrameEditable(current.id) then
+                close()
+                Notify('error.frame_not_found', 'error')
+                return
+            end
+        end
+
         Wait(0)
     end
 end
@@ -332,7 +381,7 @@ end
 ---@param resource string
 local function cleanup(resource)
     if resource == cache.resource then
-        close()
+        closeNow()
     end
 end
 

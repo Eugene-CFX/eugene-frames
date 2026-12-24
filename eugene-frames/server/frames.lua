@@ -2,6 +2,7 @@ Frames = {}
 
 local propsResource = 'eugene-frames-props'
 local placementOverrides = {}
+local pendingPlacements = {}
 local presetColors = {}
 local kindByItem = {}
 
@@ -115,7 +116,7 @@ end
 ---@param identifier string
 ---@return ApiFailure?, integer, integer?
 local function checkLimit(playerId, identifier)
-    local placed = Registry.CountOwned(identifier)
+    local placed = Registry.CountOwned(identifier) + (pendingPlacements[identifier] or 0)
     local limit = Frames.LimitFor(playerId, identifier)
     if limit and placed >= limit then
         return Api.Fail('error.frame_limit', placed, limit), placed, limit
@@ -123,12 +124,23 @@ local function checkLimit(playerId, identifier)
     return nil, placed, limit
 end
 
+---@param identifier string
+local function reservePlacement(identifier)
+    pendingPlacements[identifier] = (pendingPlacements[identifier] or 0) + 1
+end
+
+---@param identifier string
+local function releasePlacement(identifier)
+    local pending = (pendingPlacements[identifier] or 1) - 1
+    pendingPlacements[identifier] = pending > 0 and pending or nil
+end
+
 ---@param playerId integer
 ---@param kindKey string
 ---@param slot? integer
 ---@return boolean
 function Frames.BeginPlacement(playerId, kindKey, slot)
-    if not Registry.ready or not Bridge.GetPlayer(playerId) or not Catalog.kinds[kindKey] then
+    if not Registry.ready or not Bridge.IsLoaded(playerId) or not Catalog.kinds[kindKey] then
         return false
     end
 
@@ -243,7 +255,8 @@ local function placeFrame(playerId, data)
         color, glow = styleFromMetadata(metadata)
     end
 
-    local record = Registry.Create({
+    reservePlacement(identifier)
+    local created, record = pcall(Registry.Create, {
         owner = identifier,
         kind = data.kind,
         coords = data.coords,
@@ -253,6 +266,8 @@ local function placeFrame(playerId, data)
         glow = glow,
         placedBy = playerId,
     })
+    releasePlacement(identifier)
+    assert(created, record)
 
     if not record then
         return nil, Api.Fail('error.internal')

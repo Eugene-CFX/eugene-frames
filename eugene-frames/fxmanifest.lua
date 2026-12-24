@@ -5,7 +5,7 @@ lua54 'yes'
 author 'eugene'
 name 'eugene-frames'
 description 'Framed photos you hang, carry, color and light, anywhere in the world'
-version '1.0.0'
+version '1.0.1'
 
 ox_lib 'locale'
 ui_page 'web/dist/index.html'

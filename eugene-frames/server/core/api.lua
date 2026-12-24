@@ -223,7 +223,7 @@ end
 ---@param payload any
 ---@return table?, ApiFailure?
 local function checkRequest(playerId, name, options, payload)
-    if not options.allowUnloaded and not Bridge.GetPlayer(playerId) then
+    if not options.allowUnloaded and not Bridge.IsLoaded(playerId) then
         return nil, Api.Fail('error.internal')
     end
 

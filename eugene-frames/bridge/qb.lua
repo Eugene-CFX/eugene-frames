@@ -24,23 +24,43 @@ function Bridge.GetPlayer(playerId)
     return QBCore.Functions.GetPlayer(playerId)
 end
 
----@param playerId integer
----@return string?
-function Bridge.GetIdentifier(playerId)
-    local player = Bridge.GetPlayer(playerId)
-    return player and player.PlayerData.citizenid or nil
+---@param playerData table
+---@return string?, string
+local function infoFrom(playerData)
+    local charinfo = playerData.charinfo
+    local name = charinfo and ('%s %s'):format(charinfo.firstname or 'Unknown', charinfo.lastname or '') or 'Unknown'
+    return playerData.citizenid, name
 end
 
 ---@param playerId integer
----@return string
-function Bridge.GetCharName(playerId)
+---@return string?, string?
+function Bridge.ReadPlayerInfo(playerId)
     local player = Bridge.GetPlayer(playerId)
-    local charinfo = player and player.PlayerData.charinfo
-    if not charinfo then
-        return 'Unknown'
+    if not player or not player.PlayerData then
+        return nil, nil
     end
-    return ('%s %s'):format(charinfo.firstname or 'Unknown', charinfo.lastname or '')
+    return infoFrom(player.PlayerData)
 end
+
+---@param player table
+local function rememberLoaded(player)
+    local playerData = type(player) == 'table' and player.PlayerData
+    local playerId = playerData and tonumber(playerData.source)
+    if not playerId then
+        return
+    end
+
+    Bridge.ForgetPlayer(playerId)
+    Bridge.RememberPlayer(playerId, infoFrom(playerData))
+end
+
+---@param playerId integer
+local function forgetPlayer(playerId)
+    Bridge.ForgetPlayer(playerId)
+end
+
+AddEventHandler('QBCore:Server:PlayerLoaded', rememberLoaded)
+AddEventHandler('QBCore:Server:OnPlayerUnload', forgetPlayer)
 
 ---@param playerId integer
 ---@return boolean
