@@ -1,6 +1,6 @@
 # eugene-frames
 
-![eugene](.github/banner.gif)
+![Eugene Frames for FiveM — 53 frames across 14 styles](.github/banner.gif)
 
 Photo frames for FiveM. Place a frame anywhere, put a photo on it from a link, crop it, add text, hang it, carry it, light it up.
 
